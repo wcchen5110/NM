@@ -1,0 +1,167 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>數值積分視覺化工具</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        canvas {
+            background-color: #ffffff;
+            border-radius: 8px;
+            box-shadow: 0 4px 6px -1px rgb(0 0 0 / 0.1);
+        }
+        .control-panel {
+            background-color: #f8fafc;
+            border-right: 1px solid #e2e8f0;
+        }
+    </style>
+</head>
+<body class="bg-gray-100 h-screen flex flex-col md:flex-row overflow-hidden">
+
+    <!-- 左側控制面板 -->
+    <div class="control-panel w-full md:w-80 p-6 flex-shrink-0 flex flex-col gap-6 overflow-y-auto">
+        <h1 class="text-xl font-bold text-blue-800">數值積分模擬器</h1>
+        <p class="text-sm text-gray-600">計算公式：<br><span class="italic">$y = \int x^2 \sqrt{1 + 2x^2} dx$</span></p>
+
+        <div class="space-y-4">
+            <div>
+                <label class="block text-sm font-medium text-gray-700">積分下限 (a)</label>
+                <input type="number" id="inputA" value="1" step="0.1" class="w-full mt-1 p-2 border rounded">
+            </div>
+            <div>
+                <label class="block text-sm font-medium text-gray-700">積分上限 (b)</label>
+                <input type="number" id="inputB" value="2" step="0.1" class="w-full mt-1 p-2 border rounded">
+            </div>
+            <div>
+                <label class="block text-sm font-medium text-gray-700">切分份數 (n)</label>
+                <input type="range" id="inputN" min="1" max="100" value="20" class="w-full mt-1">
+                <span id="labelN" class="text-xs text-blue-600 font-bold">目前 n = 20</span>
+                <p class="text-[10px] text-gray-400">註：視覺化限制 n 為 1-100，實際運算可更高。</p>
+            </div>
+        </div>
+
+        <div class="p-4 bg-blue-50 rounded-lg border border-blue-200">
+            <p class="text-xs text-blue-700 font-semibold">積分結果 (y):</p>
+            <p id="resultY" class="text-2xl font-mono font-bold text-blue-900">0.0000</p>
+        </div>
+
+        <div class="text-xs text-gray-500">
+            <p class="font-bold">工程小筆記：</p>
+            <p>增加 n 可以讓梯形更窄，從而減少數值誤差，這在反應器設計中至關重要。</p>
+        </div>
+    </div>
+
+    <!-- 右側畫布區域 -->
+    <div class="flex-grow p-4 md:p-8 flex items-center justify-center relative">
+        <div class="w-full h-full max-w-4xl flex flex-col">
+            <div class="flex-grow relative">
+                <canvas id="plotCanvas" class="w-full h-full"></canvas>
+            </div>
+            <div class="mt-4 text-center text-sm text-gray-400">
+                視覺化展示：藍色區域代表積分面積 (梯形法近似)
+            </div>
+        </div>
+    </div>
+
+    <script>
+        const canvas = document.getElementById('plotCanvas');
+        const ctx = canvas.getContext('2d');
+        const inputA = document.getElementById('inputA');
+        const inputB = document.getElementById('inputB');
+        const inputN = document.getElementById('inputN');
+        const labelN = document.getElementById('labelN');
+        const resultY = document.getElementById('resultY');
+
+        function f(x) {
+            return (x**2) * Math.sqrt(1 + 2 * (x**2));
+        }
+
+        function draw() {
+            const a = parseFloat(inputA.value);
+            const b = parseFloat(inputB.value);
+            const n = parseInt(inputN.value);
+            labelN.innerText = `目前 n = ${n}`;
+
+            // 調整 Canvas 解析度
+            canvas.width = canvas.offsetWidth * window.devicePixelRatio;
+            canvas.height = canvas.offsetHeight * window.devicePixelRatio;
+            ctx.scale(window.devicePixelRatio, window.devicePixelRatio);
+            
+            const w = canvas.offsetWidth;
+            const h = canvas.offsetHeight;
+            const padding = 60;
+
+            // 定義座標軸範圍 (根據 a, b 動態調整)
+            const xMin = Math.min(a, 0) - 0.5;
+            const xMax = Math.max(b, 2.5) + 0.5;
+            const yMax = f(xMax) * 1.1;
+            const yMin = -1;
+
+            const getX = (val) => padding + (val - xMin) * (w - 2 * padding) / (xMax - xMin);
+            const getY = (val) => h - padding - (val - yMin) * (h - 2 * padding) / (yMax - yMin);
+
+            ctx.clearRect(0, 0, w, h);
+
+            // 繪製座標軸
+            ctx.strokeStyle = '#94a3b8';
+            ctx.lineWidth = 1;
+            ctx.beginPath();
+            ctx.moveTo(getX(xMin), getY(0)); ctx.lineTo(getX(xMax), getY(0));
+            ctx.moveTo(getX(0), getY(yMin)); ctx.lineTo(getX(0), getY(yMax));
+            ctx.stroke();
+
+            // 1. 計算積分值 (梯形法)
+            let totalY = 0;
+            const dx = (b - a) / n;
+
+            // 2. 繪製積分梯形
+            ctx.fillStyle = 'rgba(59, 130, 246, 0.3)';
+            ctx.strokeStyle = 'rgba(59, 130, 246, 0.8)';
+            
+            for (let i = 0; i < n; i++) {
+                let x1 = a + i * dx;
+                let x2 = a + (i + 1) * dx;
+                let y1 = f(x1);
+                let y2 = f(x2);
+                
+                totalY += (y1 + y2) * dx / 2;
+
+                // 畫梯形
+                ctx.beginPath();
+                ctx.moveTo(getX(x1), getY(0));
+                ctx.lineTo(getX(x1), getY(y1));
+                ctx.lineTo(getX(x2), getY(y2));
+                ctx.lineTo(getX(x2), getY(0));
+                ctx.closePath();
+                ctx.fill();
+                ctx.stroke();
+            }
+
+            resultY.innerText = totalY.toFixed(6);
+
+            // 3. 繪製函數完整曲線
+            ctx.strokeStyle = '#1e40af';
+            ctx.lineWidth = 3;
+            ctx.beginPath();
+            for (let x = xMin; x <= xMax; x += 0.05) {
+                const px = getX(x);
+                const py = getY(f(x));
+                if (x === xMin) ctx.moveTo(px, py);
+                else ctx.lineTo(px, py);
+            }
+            ctx.stroke();
+
+            // 標註
+            ctx.fillStyle = '#1e293b';
+            ctx.font = '12px sans-serif';
+            ctx.fillText("x 軸", w - 30, getY(0) - 5);
+            ctx.fillText("f(x)", getX(0) + 5, 20);
+        }
+
+        [inputA, inputB, inputN].forEach(el => el.addEventListener('input', draw));
+        window.addEventListener('resize', draw);
+        window.onload = draw;
+    </script>
+</body>
+</html>
